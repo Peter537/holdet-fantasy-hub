@@ -81,7 +81,9 @@ def test_visual_baseline(
         state="detached",
         timeout=20_000,
     )
-    if name.startswith("home-") or name == "player-list-dense-1280":
+    if name.startswith("home-"):
+        expect(page.get_by_role("button", name="Åbn Golf Manager", exact=True)).to_be_visible(timeout=20_000)
+    if name == "player-list-dense-1280":
         # Streamlit can finish its rerun before the dataframe canvas is laid out.
         page.wait_for_function(
             """() => {
@@ -97,9 +99,13 @@ def test_visual_baseline(
         expect(page.get_by_role("textbox", name="Fritekst", exact=True)).to_have_value("Følg næste prisbevægelse")
     if name == "history-1920":
         expect(page.locator("[data-testid='stVegaLiteChart'] svg").first).to_be_visible(timeout=20_000)
+    if name == "player-detail-1280":
+        expect(page.get_by_text("Stabilitet", exact=True).first).to_be_visible(timeout=20_000)
+        expect(page.get_by_text("93/100", exact=True)).to_be_visible(timeout=20_000)
     if name.startswith("round-center-"):
         # The expander is below the fold; Playwright scrolls it into view before
         # clicking. Capture the same top-of-page position on every test run.
+        page.mouse.move(1, 1)
         page.evaluate("""() => {
             window.scrollTo(0, 0);
             document.querySelectorAll('*').forEach(node => {

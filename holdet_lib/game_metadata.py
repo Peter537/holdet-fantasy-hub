@@ -37,6 +37,7 @@ class GameMetadata:
     rounds: tuple[ScheduleRound, ...]
     fetched_at: datetime
     rule_profile: GameRuleProfile | None = None
+    total_team_count: int | None = None
 
     @property
     def identity(self) -> tuple[str, str]:
@@ -191,6 +192,7 @@ def game_metadata_from_context(
             salary_cap=context.salary_cap,
             label=context.display_name,
         ),
+        total_team_count=getattr(context, "total_team_count", None),
     )
 
 
@@ -208,6 +210,7 @@ def _metadata_to_dict(metadata: GameMetadata) -> dict[str, object]:
             "salary_cap": metadata.salary_cap,
             "final_round": metadata.final_round,
             "display_name": metadata.display_name,
+            "total_team_count": metadata.total_team_count,
         },
         "rounds": [
             {
@@ -291,6 +294,10 @@ def _metadata_from_dict(payload: object) -> GameMetadata:
             rule_profile = game_rule_from_dict(payload.get("rules"))
         except ValueError as exc:
             raise PayloadError(f"Ugyldig regelprofil: {exc}") from exc
+    # Older files may only have a manager count, which cannot stand in for teams.
+    total_team_count = game.get("total_team_count")
+    if type(total_team_count) is not int or total_team_count < 0:
+        total_team_count = None
     return GameMetadata(
         GameUrl(url, locale, slug),
         variant,
@@ -302,6 +309,7 @@ def _metadata_from_dict(payload: object) -> GameMetadata:
         _validated_schedule_rounds(parsed_rounds),
         _timestamp(payload.get("fetched_at"), "fetched_at"),
         rule_profile,
+        total_team_count=total_team_count,
     )
 
 

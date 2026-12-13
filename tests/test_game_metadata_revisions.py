@@ -14,6 +14,23 @@ from holdet_lib import (
     ScheduleRound,
     compare_game_metadata,
 )
+from holdet_lib.teams import parse_game_context
+from tests.test_team_scraper import cartridge_payload
+
+
+def test_team_count_survives_reload_and_ignores_legacy_manager_counts(tmp_path) -> None:
+    store = GameMetadataStore(tmp_path)
+    game = GameUrl("https://www.holdet.dk/da/fantasy/demo", "da", "demo")
+    context = parse_game_context(game, "cycling", cartridge_payload())
+    store.save(replace(context, total_team_count=5713))
+    assert store.load(game).total_team_count == 5713
+
+    path = tmp_path / "da--demo.json"
+    saved = json.loads(path.read_text(encoding="utf-8"))
+    del saved["game"]["total_team_count"]
+    saved["game"]["manager_count"] = 4000
+    path.write_text(json.dumps(saved), encoding="utf-8")
+    assert store.load(game).total_team_count is None
 
 
 def _metadata(*, fetched_at: datetime, close_offset: int = 2, salary: int = 100) -> GameMetadata:

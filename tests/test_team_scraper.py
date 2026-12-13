@@ -506,6 +506,8 @@ class GameInfoTests(unittest.TestCase):
                 return cartridge
             if url == f"{base}/schedules/623":
                 return schedule_payload(17)
+            if url == f"{base}/fantasyleagues/99":
+                return {"id": 99, "gameId": 7, "enrollmentCount": 5713}
             raise AssertionError(url)
 
         def fetch_text(url: str) -> str:
@@ -524,9 +526,43 @@ class GameInfoTests(unittest.TestCase):
         self.assertEqual(info.final_round, 17)
         self.assertEqual(len(info.rounds), 17)
         self.assertEqual(info.display_name, "Super Manager Efter" + chr(0xe5) + "r 2026")
-        self.assertEqual(calls, [f"{base}/cartridges/super-manager-fall-2026", f"{base}/schedules/623"])
+        self.assertEqual(info.total_team_count, 5713)
+        self.assertEqual(calls, [f"{base}/cartridges/super-manager-fall-2026",
+                                 f"{base}/schedules/623", f"{base}/fantasyleagues/99"])
         self.assertIs(client.fetch_game_info(game), info)
-        self.assertEqual(len(calls), 2)
+        self.assertEqual(len(calls), 3)
+
+    def test_league_count_is_optional_and_must_match_both_ids(self) -> None:
+        game = scraper.normalize_game_url("https://www.holdet.dk/da/fantasy/demo")
+        cartridge = cartridge_payload()
+        cartridge["_embedded"]["games"]["7"]["scheduleId"] = 623
+        league = {"id": 99, "gameId": 7, "enrollmentCount": 0}
+        for result, expected in (
+            (league, 0), (dict(league, id=98), None), (dict(league, gameId=8), None),
+            (dict(league, enrollmentCount=True), None),
+            (dict(league, enrollmentCount=-1), None),
+            (dict(league, enrollmentCount="5713"), None),
+            ({"id": 99, "gameId": 7, "maximumTeams": 6000}, None),
+            (scraper.FetchError("offline"), None), (scraper.PayloadError("invalid"), None),
+        ):
+            with self.subTest(result=result):
+                def fetch_json(url):
+                    if url.endswith("/cartridges/demo"):
+                        return cartridge
+                    if url.endswith("/schedules/623"):
+                        return schedule_payload(8)
+                    self.assertTrue(url.endswith("/fantasyleagues/99"))
+                    if isinstance(result, Exception):
+                        raise result
+                    return result
+
+                info = scraper.HoldetClient(
+                    text_fetcher=lambda url: variant_html("soccer") if url == game.season_root_url
+                    else "<h1>Demo</h1>",
+                    json_fetcher=fetch_json,
+                ).fetch_game_info(game)
+                self.assertEqual(info.total_team_count, expected)
+                self.assertEqual(info.final_round, 8)
 
     def test_nfl_ruleset_policy_preserves_route_format_and_money_unit(self) -> None:
         game = scraper.normalize_game_url(

@@ -57,6 +57,8 @@ Efter **Hent seneste** evalueres watchlistregler, når Statusalarmer er aktivere
 
 En teamhentning kombinerer fantasyteam-siden, `/api/fantasy/fantasyteams/<id>/history`, offentlige ranglister og cartridge-data. `/api/fantasy/schedules/<schedule-id>` hentes sammen med manuelle spiller- og holdhentninger.
 
+Ved opdatering af spilinfo henter biblioteket også `/api/fantasy/fantasyleagues/<defaultFantasyLeagueId>`. Feltet `enrollmentCount` fra spillets standardliga giver **Hold i alt** på forsiden. Både liga-ID og spil-ID skal matche spillets cartridge. Hvis tallet mangler eller ligakaldet fejler, kan tidsplanen stadig gemmes. Forsiden læser udelukkende gemte data.
+
 Spillets cartridge leverer `defaultFantasyLeagueId`, som bruges til at hente holdets officielle placeringer blandt alle hold i managerspillet:
 
 ```text

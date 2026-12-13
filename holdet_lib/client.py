@@ -94,7 +94,7 @@ class HoldetClient:
         return self._teams.scrape(reference)
 
     def fetch_game_info(self, source: str | GameUrl) -> GameContext:
-        """Fetch a game's public cartridge and authoritative schedule metadata."""
+        """Fetch a game's public metadata, schedule and default league team count."""
 
         game = source if isinstance(source, GameUrl) else normalize_game_url(source)
         return self._teams.game_info(game)

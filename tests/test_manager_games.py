@@ -11,6 +11,42 @@ from tests.test_library_storage import sample_team
 
 
 class ManagerGameStorageTests(unittest.TestCase):
+    def test_quick_setup_preserves_edited_competitions_and_only_fills_gaps(self):
+        with temporary_directory() as root:
+            store = holdet.GroupStore(root / "groups.json")
+            game = store.create_manager_game("handball-demo", "Håndbold").game
+            members = tuple(
+                holdet.GroupTeam(i, f"Hold {i}", f"{game.original}/fantasyteams/{i}")
+                for i in range(1, 8)
+            )
+            league = store.create("Vores liga", game, members[:3])
+            added = store.create_default_competitions(game, members, final_round=8)
+            self.assertEqual([item.competition_format for item in added],
+                             ["league", "swiss", "group_knockout", "double_elimination"])
+            self.assertEqual([item.tournament.final_round for item in added], [7, 3, 8, 7])
+            self.assertTrue(all(item.teams == members for item in added))
+            self.assertTrue(all(item.tournament.match_points == (3, 1, 0) for item in added))
+            self.assertEqual(store.create_default_competitions(game, members, final_round=8), ())
+            self.assertEqual(store.load(), (league, *added))
+
+    def test_quick_setup_fails_without_partial_writes(self):
+        with temporary_directory() as root:
+            store = holdet.GroupStore(root / "groups.json")
+            game = store.create_manager_game("handball-demo").game
+            members = tuple(
+                holdet.GroupTeam(i, f"Hold {i}", f"{game.original}/fantasyteams/{i}")
+                for i in range(1, 5)
+            )
+            original = store.path.read_bytes()
+            for final_round in (None, 3):
+                with self.assertRaises(holdet.PayloadError):
+                    store.create_default_competitions(game, members, final_round=final_round)
+                self.assertEqual(store.path.read_bytes(), original)
+            store.archive_manager_game(game)
+            with self.assertRaises(holdet.PayloadError):
+                store.create_default_competitions(game, members, final_round=8)
+            self.assertEqual(store.load(), ())
+
     def test_legacy_schemas_infer_only_nonempty_games_without_writing(self) -> None:
         team = sample_team(1)
         raw_group = {

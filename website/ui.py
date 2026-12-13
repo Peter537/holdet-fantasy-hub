@@ -20,6 +20,8 @@ import holdet_lib as holdet
 
 from holdet_lib._formatting import count_label
 from holdet_lib.accounts import AccountStore
+from holdet_lib.errors import UrlValidationError
+from holdet_lib.groups import COMPETITION_FORMATS, missing_competition_formats
 from holdet_lib.team_exports import (
     TEAM_EXPORT_FORMATS, TeamExportStore, build_team_export,
 )
@@ -47,8 +49,13 @@ from website.round_center_page import render_round_center
 from website.preferences import require_tool, settings_for, settings_readable, tool_visible, render_settings
 from holdet_lib.hub_settings import HubFeature, OwnTeamSelection, feature_enabled
 from holdet_lib.scopes import resolve_scope
-from website.workflows import render_scope_actions, render_global_update, render_run_progress, updates_running, start_manager_update
+from website.workflows import (
+    render_scope_actions, render_global_update, render_run_progress,
+    updates_running, start_manager_update, update_needs_attention,
+)
 from website.game_summary import scope_overview
+from holdet_lib.filenames import PLAYER_SNAPSHOT_GLOB
+from website import clubhouse
 from website.scouting_page import (
     render_contextual_scouting_panel,
     render_contextual_watchlist_panel,
@@ -59,6 +66,8 @@ from website.presentation import (
     data_status_label,
     dataframe,
     format_relative_precise,
+    local_now,
+    markdown_literal,
     next_schedule_action,
     sport_label,
 )
@@ -163,13 +172,6 @@ def _configure_paths() -> None:
 
 _configure_paths()
 
-GAME_COLORS = {
-    "tour": ("#f4b400", "#1d1b13"),
-    "super-manager": ("#2f8f55", "#f6fff9"),
-    "motor": ("#d23b3b", "#fff8f8"),
-    "golf": ("#2774a8", "#f7fcff"),
-}
-
 
 @st.cache_data(ttl=2, max_entries=4, show_spinner=False)
 def _scan_snapshots(root: str) -> SnapshotIndex:
@@ -180,6 +182,8 @@ def _scan_snapshots(root: str) -> SnapshotIndex:
 
 def _invalidate_snapshot_index() -> None:
     _scan_snapshots.clear()
+
+
 def _freeze_complete_hall_of_fame(
     groups: tuple[GroupDefinition, ...],
     *,
@@ -358,13 +362,6 @@ def _save_game_metadata_if_available(game: GameUrl, info: object | None = None) 
 
 
 
-
-
-def _colors(slug: str) -> tuple[str, str]:
-    for marker, colors in GAME_COLORS.items():
-        if marker in slug:
-            return colors
-    return "#6f62d9", "#fbfaff"
 
 
 _DANISH_MONTHS = (
@@ -598,6 +595,7 @@ def _round_selectbox(
     *,
     key: str,
     default: int | None = None,
+    width: int | str = "stretch",
 ) -> int:
     options = tuple(int(value) for value in rounds)
     requested = str(st.query_params.get("round", ""))
@@ -620,13 +618,9 @@ def _round_selectbox(
             options,
             key=key,
             on_change=sync_round,
+            width=width,
         )
     )
-def _markdown_literal(value: str) -> str:
-    """Escape inline Markdown markers in user-provided card text."""
-    for marker in ("\\", "`", "*", "_", "[", "]", "<", ">"):
-        value = value.replace(marker, "\\" + marker)
-    return value
 
 
 def _navigation_card(
@@ -635,8 +629,6 @@ def _navigation_card(
     title: str,
     subtitle: str,
     detail: str,
-    color: str,
-    foreground: str,
     aria_label: str,
     view: str,
     icon: str | None = None,
@@ -647,25 +639,17 @@ def _navigation_card(
 ) -> None:
     """Render a native, keyboard-accessible card without a browser reload."""
     lines = [
-        f"**{_markdown_literal(title)}**",
-        f":small[{_markdown_literal(subtitle)}]",
+        f"**{markdown_literal(title)}**",
+        f":small[{markdown_literal(subtitle)}]",
     ]
-    lines.extend(_markdown_literal(signal) for signal in signals)
+    lines.extend(markdown_literal(signal) for signal in signals)
     if detail:
-        lines.append(_markdown_literal(detail))
+        lines.append(markdown_literal(detail))
     if metadata:
-        lines.append(f":small[Teknisk ID · {_markdown_literal(metadata)}]")
-    lines.append(f"**{_markdown_literal(action)} \u2192**")
+        lines.append(f":small[Teknisk ID · {markdown_literal(metadata)}]")
+    lines.append(f"**{markdown_literal(action)} \u2192**")
     label = "  \n".join(lines)
     with st.container(key=f"nav-card-{card_key}"):
-        st.html(
-            f"""<style>
-            .st-key-nav-card-{card_key} button {{
-                background: #20252d !important;
-                color: {foreground} !important;
-            }}
-            </style>"""
-        )
         if st.button(
             label,
             key=f"open-card-{card_key}",
@@ -717,107 +701,6 @@ def _manifest_statuses(group: GroupDefinition) -> frozenset[int]:
                 and step.status in {"reused_after_error", "failed_no_cache"}
             )
     return frozenset()
-
-
-def _styles() -> None:
-    st.html(
-        """
-        <style>
-        [class*="st-key-nav-card-"] {
-            margin: .2rem 0 .9rem;
-            border-radius: 15px;
-        }
-        [class*="st-key-nav-card-"] button {
-            width: 100%; min-height: 120px; padding: 1rem 1.15rem;
-            justify-content: flex-start !important; align-items: flex-start !important;
-            border-radius: 15px; text-align: left !important;
-            border: 1px solid rgba(255,255,255,.10) !important;
-            box-shadow: 0 10px 30px rgba(0,0,0,.17);
-            cursor: pointer; transition: transform .16s ease, box-shadow .16s ease,
-                        border-color .16s ease;
-        }
-        [class*="st-key-nav-card-"] button > div,
-        [class*="st-key-nav-card-"] button > div > span {
-            width: 100% !important;
-            justify-content: flex-start !important;
-            align-items: flex-start !important;
-        }
-        [class*="st-key-nav-card-"] button p {
-            width: 100%; text-align: left !important;
-            line-height: 1.55;
-        }
-        [class*="st-key-nav-card-"] button:hover {
-            box-shadow: none;
-            border-color: rgba(255,255,255,.28) !important;
-        }
-        [class*="st-key-nav-card-"] button:focus-visible {
-            outline: 3px solid #ff4b4b; outline-offset: 3px;
-        }
-        [class*="st-key-home-game-slot-"] [class*="st-key-nav-card-"] button {
-            min-height: 52px;
-        }
-        [class*="st-key-sticky-action-bar-"] {
-            position: sticky;
-            top: 3.75rem;
-            z-index: 5;
-            overflow-x: auto;
-            padding: .55rem .65rem;
-            margin: .15rem 0 .75rem;
-            border: 1px solid #343b47;
-            border-radius: 12px;
-            background: rgba(17, 20, 25, .96);
-            box-shadow: 0 8px 24px rgba(0, 0, 0, .22);
-        }
-        [class*="st-key-sticky-action-bar-"] :where(button, [tabindex]) {
-            scroll-margin-top: 7rem;
-        }
-        [class*="st-key-round-status-"] {
-            min-height: 112px;
-        }
-        [class*="st-key-round-status-"] a {
-            width: 100%;
-            min-height: 3.5rem;
-            align-items: flex-start;
-            justify-content: flex-start;
-        }
-        [class*="st-key-sidebar-group-"] {
-            margin-left: 1.25rem;
-            width: calc(100% - 1.25rem);
-        }
-        [class*="st-key-sidebar-group-"] button {
-            min-height: 2.25rem;
-            padding: .35rem .7rem;
-            justify-content: flex-start;
-            text-align: left;
-        }
-        [class*="st-key-sidebar-group-"] button:focus-visible {
-            outline: 2px solid #ff4b4b;
-            outline-offset: 2px;
-        }
-        :where(button, a, input, textarea, [tabindex]):focus-visible {
-            outline: 3px solid #ff4b4b;
-            outline-offset: 3px;
-        }
-        @media (prefers-reduced-motion: reduce) {
-            [class*="st-key-nav-card-"] button {
-                transition: none !important;
-            }
-            [class*="st-key-nav-card-"] button:hover {
-                transform: none;
-            }
-        }
-        @media (max-width: 640px) {
-            [class*="st-key-sticky-action-bar-"] {
-                top: 3.25rem;
-                padding: .45rem .5rem;
-            }
-            [class*="st-key-home-game-slot-"] [class*="st-key-nav-card-"] button {
-                min-height: 52px;
-            }
-        }
-        </style>
-        """
-    )
 
 
 def _sidebar_group_button(
@@ -895,7 +778,6 @@ def _warning_panel(index: SnapshotIndex) -> None:
 
 
 def _group_card(group: GroupDefinition, index: SnapshotIndex) -> None:
-    color, foreground = _colors(group.game.slug)
     snapshots = tuple(
         snapshot
         for member in group.teams
@@ -941,8 +823,6 @@ def _group_card(group: GroupDefinition, index: SnapshotIndex) -> None:
         title=group.name,
         subtitle=group.game.slug,
         detail=detail,
-        color=color,
-        foreground=foreground,
         aria_label=f"Åbn gruppe {group.name}",
         icon=_sport_icon(group.game.slug),
         action="\u00c5bn gruppen",
@@ -978,7 +858,6 @@ def _manager_game_card(
     metadata_by_identity: dict[tuple[str, str], object] | None = None,
     active_alerts: dict[tuple[str, str], int] | None = None,
 ) -> None:
-    color, foreground = _colors(manager_game.game.slug)
     group_count, team_count, _ = _game_statistics(manager_game, groups, index)
     player_snapshot = (
         None if player_index is None else player_index.newest(manager_game.game)
@@ -1001,8 +880,6 @@ def _manager_game_card(
         title=manager_game.name,
         subtitle=sport_label(manager_game.game.slug),
         detail=f"{_group_count_label(group_count)} · {team_count} unikke hold",
-        color=color,
-        foreground=foreground,
         aria_label=f"Åbn managerspil {manager_game.name}",
         icon=_sport_icon(manager_game.game.slug),
         action="Åbn managerspil",
@@ -1014,12 +891,16 @@ def _manager_game_card(
     )
 
 
+@st.cache_resource(max_entries=1, ttl=300, show_spinner=False)
+def _home_players(root: Path, version: tuple):
+    """Reuse the immutable index only while the local snapshot files match."""
+    return PlayerStatisticsStore(root).scan()
+
+
 def _home(games, groups, index) -> None:
-    with st.container(horizontal=True, horizontal_alignment="distribute", vertical_alignment="center"):
+    if not games:
         st.title("Mine managerspil", anchor="mine-managerspil")
         render_global_update(APP_PATHS, games)
-    render_run_progress(APP_PATHS)
-    if not games:
         saved = get_ui_context().games
         if saved:
             st.info("Du har ingen aktive managerspil. Dine tidligere spil ligger i arkivet.")
@@ -1028,43 +909,91 @@ def _home(games, groups, index) -> None:
             st.info("Tilføj dit første managerspil for at følge ligaer, turneringer og spillere.")
         page_link(PageId.MANAGE_GAMES, "Tilføj managerspil", icon=":material/add:")
         return
-    players = PlayerStatisticsStore(OUTPUT_DIR).scan()
+    now = local_now()
+    ordered_games = _sorted_manager_games(games)
     metadata_values, _ = GameMetadataStore(APP_PATHS.game_metadata_dir).scan()
     metadata_map = {item.identity: item for item in metadata_values}
+    schedules = [
+        clubhouse.schedule_for(manager, games, metadata_map.get(manager.identity), now)
+        for manager in ordered_games
+    ]
+    clubhouse.render_deadlines(schedules, now)
+    with st.container(horizontal=True, key="club-title", horizontal_alignment="distribute",
+                      vertical_alignment="center"):
+        st.title("Mine managerspil", anchor="mine-managerspil", width="content")
+        with st.container(horizontal=True, width="content", vertical_alignment="center", gap="small"):
+            selection = st.segmented_control(
+                "Vis managerspil", ("Alle", "Frist i dag", "Kræver opdatering"),
+                default="Alle", key="club-filter", label_visibility="collapsed",
+            )
+            render_global_update(APP_PATHS, ordered_games)
+
+    with st.spinner("Læser gemte spillere …"):
+        try:
+            version = tuple(sorted(
+                (str(path), info.st_mtime_ns, info.st_size)
+                for path in OUTPUT_DIR.rglob(PLAYER_SNAPSHOT_GLOB, case_sensitive=False)
+                for info in (path.stat(),)
+            ))
+        except OSError:
+            players = PlayerStatisticsStore(OUTPUT_DIR).scan()
+        else:
+            players = _home_players(OUTPUT_DIR, version)
     settings = settings_for(APP_PATHS)
-    st.caption(f"{count_label(len(games), 'aktivt spil', 'aktive spil')} · Opdater alle indhenter også manglende historik.")
+    cards = []
     rows = []
-    ordered_games = _sorted_manager_games(games)
-    for manager_game in ordered_games:
+    for item in schedules:
+        manager_game = item.manager
         scope = resolve_scope(manager_game, groups, index, settings)
-        metadata = metadata_map.get(manager_game.identity)
+        metadata = item.metadata
         summary = scope_overview(scope, index, players, metadata, settings)
+        if selection == "Frist i dag" and (not item.close or item.close.date() != now.date()):
+            continue
+        if selection == "Kræver opdatering" and not summary.needs_update:
+            continue
+        cards.append((item, scope, summary))
         rows.append({
             "Managerspil": manager_game.name,
             "Konkurrencer": len(scope.groups),
-            "Hold": len(scope.team_references),
+            "Hold du følger": len(scope.team_references),
+            "Hold i alt": item.total_team_count,
             "Gemt runde": _format_number(summary.round_number),
             "Datastatus": summary.status,
             "Ældste data": format_relative_precise(summary.oldest_capture) if summary.oldest_capture else "Ingen data",
-            "Næste frist": next_schedule_action(metadata),
+            "Handelsvindue": next_schedule_action(metadata, now=now),
         })
+    if cards:
+        # Keep the detailed table alphabetical while prioritizing the next deadline on cards.
+        clubhouse.render_games(sorted(cards, key=lambda row: (row[0].close is None, row[0].close)), now)
+        if any(item.total_team_count is None for item, _, _ in cards):
+            st.caption("Et **–** under **Hold i alt** betyder, at antallet mangler. "
+                       "Vælg **Hent spilinfo** i spillets indstillinger for at hente tallet fra Holdet.")
+    elif selection == "Frist i dag":
+        st.info("Ingen flere frister i dag i de gemte tidsplaner.")
+    else:
+        st.info("Ingen spil kræver opdatering.")
+
     def open_game():
         click = st.session_state.get("open-manager-game")
         if click is not None:
-            manager = ordered_games[click.row]
+            manager = cards[click.row][0].manager
             _navigate("game", locale=manager.game.locale, game=manager.game.slug)
-    with st.container(key="compact-game-list"):
-        dataframe(rows, key="manager-game-overview", hide_index=True, height="content", row_height=48,
-            column_config={
-                "Managerspil": st.column_config.ButtonColumn("Managerspil", width=270, type="tertiary", alignment="left", key="open-manager-game", on_click=open_game),
-                "Konkurrencer": st.column_config.NumberColumn(width=100, format="%d"),
-                "Hold": st.column_config.NumberColumn(width=60, format="%d"),
-                "Gemt runde": st.column_config.TextColumn(width=100),
-                "Datastatus": st.column_config.TextColumn(width=200),
-                "Ældste data": st.column_config.TextColumn(width=245),
-                "Næste frist": st.column_config.TextColumn(width=330),
-            }, alt="Aktive managerspil med konkurrencer, datastatus og næste frist. Åbn et spil med knappen i første kolonne.")
+    if rows:
+        with st.expander("Detaljeret tabel"):
+            st.caption("Sortér efter en kolonne, eller åbn spillet med knappen i første kolonne.")
+            dataframe(rows, key="manager-game-overview", hide_index=True, height="content", row_height=48,
+                column_config={
+                    "Managerspil": st.column_config.ButtonColumn("Managerspil", width=270, type="tertiary", alignment="left", key="open-manager-game", on_click=open_game),
+                    "Konkurrencer": st.column_config.NumberColumn(width=100, format="%d"),
+                    "Hold du følger": st.column_config.NumberColumn(width=125, format="%d"),
+                    "Hold i alt": st.column_config.NumberColumn(width=100, format="%d"),
+                    "Gemt runde": st.column_config.TextColumn(width=100),
+                    "Datastatus": st.column_config.TextColumn(width=200),
+                    "Ældste data": st.column_config.TextColumn(width=245),
+                    "Handelsvindue": st.column_config.TextColumn(width=330),
+                }, alt="Aktive managerspil med konkurrencer, datastatus og næste frist. Åbn et spil med knappen i første kolonne.")
     page_link(PageId.MANAGE_GAMES, "Tilføj managerspil", icon=":material/add:")
+
 
 def _archive_date(manager_game: ManagerGame) -> str:
     if manager_game.archived_at is None:
@@ -1104,7 +1033,6 @@ def _archive_view(
     columns = st.columns(2)
     for position, manager_game in enumerate(archived):
         with columns[position % 2]:
-            color, foreground = _colors(manager_game.game.slug)
             group_count, team_count, _ = _game_statistics(
                 manager_game, groups, index
             )
@@ -1127,8 +1055,6 @@ def _archive_view(
                     f"{_group_count_label(group_count)} · {team_count} unikke hold · "
                     f"{_snapshot_data_status(newest_snapshot)}"
                 ),
-                color=color,
-                foreground=foreground,
                 aria_label=f"Åbn arkiveret managerspil {manager_game.name}",
                 icon=_sport_icon(manager_game.game.slug),
                 action="\u00c5bn arkivspillet",
@@ -1166,6 +1092,10 @@ def _manage_games_view(store: GroupStore) -> None:
             placeholder="super-manager-fall-2026",
         )
         name = st.text_input("Navn (valgfrit)")
+        quick_setup = st.checkbox(
+            "Fortsæt med hurtig oprettelse af 2 ligaer og 3 turneringer",
+            help="Vælg hold én gang på næste side. Du kan ændre reglerne bagefter.",
+        )
         submitted = st.form_submit_button("Tilføj managerspil", type="primary")
     if submitted:
         try:
@@ -1177,6 +1107,7 @@ def _manage_games_view(store: GroupStore) -> None:
                 "game",
                 locale=manager_game.game.locale,
                 game=manager_game.game.slug,
+                section="quick-setup" if quick_setup else None,
             )
 
 
@@ -1912,7 +1843,8 @@ def _player_list_panel(selected, empty_label: str, *, read_only: bool = False) -
     applied_key = f"{scope}-applied-query"
     applied = st.session_state.get(applied_key, PlayerStatisticsQuery())
     settings = settings_for(APP_PATHS)
-    with st.popover("Flere filtre og kolonner", icon=":material/filter_alt:", key=f"{scope}-filter-panel"):
+    actions = st.container(horizontal=True, vertical_alignment="center", key=f"club-filters-{scope}")
+    with actions.popover("Flere filtre og kolonner", icon=":material/filter_alt:", key=f"{scope}-filter-panel"):
         settings_store, settings = _player_filter_profile_manager(statistics, scope)
         with st.form(f"{scope}-filters", border=False):
             invalid = False
@@ -1939,13 +1871,13 @@ def _player_list_panel(selected, empty_label: str, *, read_only: bool = False) -
     with controls[0]:
         search = st.text_input("Søg spillere", key=f"{scope}-quick-search", placeholder="Navn eller klub")
     with controls[1]:
-        positions = st.multiselect("Position", sorted({entry.position for entry in statistics.entries}), key=f"{scope}-quick-positions")
+        positions = st.multiselect("Position", sorted({entry.position for entry in statistics.entries}), placeholder="Alle positioner", key=f"{scope}-quick-positions")
     with controls[2]:
         maximum = st.number_input("Maksimum point" if statistics.unit == "points" else "Maksimum pris", min_value=0, value=None, step=1 if statistics.unit == "points" else 100000, key=f"{scope}-quick-price")
     sort_labels = {"value": "Point" if statistics.unit == "points" else "Pris", "total_growth": "Totalvækst", "round_growth": "Rundevækst", "form_3": "Form 3", "form_5": "Form 5", "growth_per_million": "Vækst pr. mio.", "name": "Navn", "team": "Klub", "position": "Position", "source": "Oprindelig rækkefølge"}
     with controls[3]:
         sort_field = st.selectbox("Sortering", tuple(sort_labels), format_func=sort_labels.get, key=f"{scope}-quick-sort")
-    if st.button("Nulstil", key=f"{scope}-reset-filters", icon=":material/filter_alt_off:"):
+    if actions.button("Nulstil", type="tertiary", key=f"{scope}-reset-filters", icon=":material/filter_alt_off:"):
         _reset_player_filters(scope)
         for suffix in ("quick-search", "quick-positions", "quick-price", "quick-sort", "quick-signature", "derived-columns"):
             st.session_state.pop(f"{scope}-{suffix}", None)
@@ -1957,8 +1889,15 @@ def _player_list_panel(selected, empty_label: str, *, read_only: bool = False) -
         st.warning(str(exc))
         return
     entries = tuple(filter_player_statistics(statistics, applied))
-    player_index = PlayerStatisticsStore(OUTPUT_DIR).scan(game)
-    analyses = _player_decision_analysis_batch(player_index, game, tuple(player_identity(game, entry) for entry in entries), statistics.round_number, selected.generated_at)
+    # Historical analysis is expensive for full catalogs and only used on request.
+    if sort_field not in PLAYER_SORT_FIELDS or set(extra_columns) - {"Snapshotalder", "Snapshot", "Tags"}:
+        player_index = PlayerStatisticsStore(OUTPUT_DIR).scan(game)
+        analyses = _player_decision_analysis_batch(
+            player_index, game, tuple(player_identity(game, entry) for entry in entries),
+            statistics.round_number, selected.generated_at,
+        )
+    else:
+        analyses = (None,) * len(entries)
     if sort_field not in PLAYER_SORT_FIELDS:
         paired = list(zip(entries, analyses, strict=True))
         present = [pair for pair in paired if getattr(pair[1], sort_field, None) is not None]
@@ -2172,6 +2111,7 @@ def _player_statistics_panel(
             tuple(range(latest_known_round, 0, -1)) or (0,),
             key=f"player-round-{game.locale}-{game.slug}-{empty_label}",
             default=latest_known_round,
+            width=120,
         )
         selected = index.newest(game, selected_round)
         action_label = (
@@ -2571,33 +2511,41 @@ def _game_round_center_tab(
         _manager_game_refresh_dialog(manager_game, resolved_groups)
 
 
+def _quick_setup_button(game: GameUrl, *, primary: bool = False) -> None:
+    if st.button(
+        "Hurtig oprettelse", icon=":material/bolt:",
+        type="primary" if primary else "secondary",
+        help="Vælg hold én gang, og opret alle manglende ligaer og turneringer.",
+        key=f"quick-setup-{game.locale}-{game.slug}",
+    ):
+        _navigate("game", locale=game.locale, game=game.slug, section="quick-setup")
+
+
 def _game_groups_tab(manager_game, groups, index, *, read_only=False) -> None:
     game_groups = tuple(group for group in groups if _game_identity(group.game) == manager_game.identity)
     with st.container(horizontal=True, horizontal_alignment="distribute", vertical_alignment="center"):
         st.header("Ligaer og turneringer")
-        if not read_only and st.button("Opret liga eller turnering", key="create-competition-shortcut", icon=":material/add:"):
-            _navigate("game", locale=manager_game.game.locale, game=manager_game.game.slug, section="administration")
+        if not read_only:
+            with st.container(horizontal=True, width="content", vertical_alignment="center"):
+                if missing_competition_formats(manager_game.game, game_groups):
+                    _quick_setup_button(manager_game.game, primary=not game_groups)
+                if st.button("Opret liga eller turnering", key="create-competition-shortcut", icon=":material/add:"):
+                    _navigate("game", locale=manager_game.game.locale, game=manager_game.game.slug, section="administration")
     if not game_groups:
         st.info("Tilføj en liga eller turnering for at følge dine hold samlet.")
         return
-    widths = [3, 2, 1, 1]
-    for column, label in zip(st.columns(widths), ("Konkurrence", "Format", "Hold", "Seneste runde")):
-        column.markdown(f"**{label}**")
     for group in game_groups:
-        columns = st.columns(widths, vertical_alignment="center")
-        with columns[0]:
+        with st.container(key=f"club-league-{group.group_id}", horizontal=True,
+                          vertical_alignment="center", horizontal_alignment="distribute"):
             page_link(PageId.GROUP, group.name, group=group.group_id, icon=":material/leaderboard:")
-        with columns[1]:
             st.write(_competition_format(group))
-        columns[2].write(str(len(group.teams)))
-        rounds = index.rounds_for(group.game, tuple(member.team_id for member in group.teams))
-        columns[3].write(str(rounds[0]) if rounds else "–")
+            rounds = index.rounds_for(group.game, tuple(member.team_id for member in group.teams))
+            latest = f"Runde {rounds[0]}" if rounds else "Ingen runde"
+            st.caption(f"{len(group.teams)} hold · {latest}")
 
 
 def _competition_format(group):
-    if group.tournament is None:
-        return "Liga"
-    return {"league": "Liga med kampplan", "swiss": "Schweizersystem", "group_knockout": "Gruppespil + knockout", "double_elimination": "Double elimination"}.get(group.tournament.template, "Turnering")
+    return COMPETITION_FORMATS[group.competition_format]
 
 
 def _game_metadata(game):
@@ -2608,11 +2556,9 @@ def _game_metadata(game):
 
 
 def _entity_header(manager_game, groups, index, *, group=None, read_only=False, game_menu=False):
-    with st.container(horizontal=True, gap="small"):
-        page_link(PageId.HOME, "Mine managerspil", icon=":material/arrow_back:")
-        if group is not None:
-            st.markdown("/", width="content")
-            page_link(PageId.GAME, manager_game.name, locale=manager_game.game.locale, game=manager_game.game.slug)
+    if group is not None:
+        page_link(PageId.GAME, manager_game.name, icon=":material/arrow_back:",
+                  locale=manager_game.game.locale, game=manager_game.game.slug)
     def extra_actions():
         options = {"teams": "Holdstatistik", "history": "Historik", "administration": "Administration", "settings": "Indstillinger"}
         if tool_visible(APP_PATHS, HubFeature.ALERTS):
@@ -2622,16 +2568,21 @@ def _entity_header(manager_game, groups, index, *, group=None, read_only=False, 
         selected = st.menu_button("Flere funktioner", tuple(options), format_func=options.get, icon=":material/more_horiz:", key=f"game-extra:{manager_game.identity}")
         if selected is not None:
             _navigate("game", locale=manager_game.game.locale, game=manager_game.game.slug, section=selected)
-    title, actions = st.columns([3, 2], vertical_alignment="center")
-    with title:
-        st.title(group.name if group else manager_game.name, anchor=f"gruppe-{group.group_id}" if group else f"managerspil-{manager_game.game.slug}")
-    with actions:
+    with st.container(horizontal=True, horizontal_alignment="distribute", key="club-entity", vertical_alignment="center"):
+        with st.container(horizontal=True, width="content", vertical_alignment="center", gap="small"):
+            st.html(clubhouse.sport_badge(manager_game.game, _game_metadata(manager_game.game)), width="content")
+            st.title(group.name if group else manager_game.name, width="content",
+                     anchor=f"gruppe-{group.group_id}" if group else f"managerspil-{manager_game.game.slug}")
         render_scope_actions(APP_PATHS, manager_game, groups, index, competition_id=group.group_id if group else None, read_only=read_only, extra_actions=extra_actions if game_menu else None)
     if group is not None:
-        st.caption(f"{_competition_format(group)} · {len(group.teams)} hold")
+        with st.container(horizontal=True, vertical_alignment="center"):
+            st.caption(f"{_competition_format(group)} · {len(group.teams)} hold")
+            if not read_only:
+                page_link(PageId.GAME, "Redigér konkurrence", icon=":material/edit:",
+                          locale=group.game.locale, game=group.game.slug,
+                          section="administration", edit=group.group_id)
         if group.official_url:
             st.link_button("Åbn officiel gruppe", group.official_url, icon=":material/open_in_new:", type="tertiary")
-    render_run_progress(APP_PATHS)
 
 
 def _game_overview(manager_game, groups, index, *, read_only=False):
@@ -2640,28 +2591,35 @@ def _game_overview(manager_game, groups, index, *, read_only=False):
     metadata = _game_metadata(manager_game.game)
     scope = resolve_scope(manager_game, groups, index, settings)
     summary = scope_overview(scope, index, players, metadata, settings)
-    round_column, players_column, deadline_column = st.columns([1, 1, 2])
-    round_column.metric("Senest gemte runde", summary.round_number if summary.round_number is not None else "–")
-    players_column.metric("Spillere", format_integer(summary.player_count))
-    with deadline_column:
-        st.markdown("**Næste frist**")
-        st.write(next_schedule_action(metadata))
-    st.caption(summary.status + (" · Ældste data: " + format_relative_precise(summary.oldest_capture) if summary.oldest_capture else " · Hent data for at se resultater."))
-    own = next((item for item in settings.own_teams if (item.game_locale.casefold(), item.game_slug) == manager_game.identity), None)
-    with st.container(horizontal=True, vertical_alignment="center"):
-        if own is None:
-            st.write("Dit eget hold er ikke valgt.")
-            page_link(PageId.GAME, "Vælg mit hold", locale=manager_game.game.locale, game=manager_game.game.slug, section="settings")
-        else:
-            snapshot = index.newest(manager_game.game, own.team_id)
-            st.write(f"**Mit hold:** {snapshot.team.team_name if snapshot else f'Hold {own.team_id}'}")
-            page_link(PageId.GAME, "Åbn mit hold", locale=manager_game.game.locale, game=manager_game.game.slug, section="teams", team=own.team_id)
+    with st.container(key="club-summary", gap="small"):
+        round_column, players_column, deadline_column = st.columns([1, 1, 2])
+        round_column.metric("Senest gemte runde", summary.round_number if summary.round_number is not None else "–")
+        players_column.metric("Spillere", format_integer(summary.player_count))
+        with deadline_column:
+            st.markdown("**Handelsvindue**")
+            st.write(next_schedule_action(metadata))
+        st.caption(summary.status + (" · Ældste data: " + format_relative_precise(summary.oldest_capture) if summary.oldest_capture else " · Hent data for at se resultater."))
+        own = next((item for item in settings.own_teams if (item.game_locale.casefold(), item.game_slug) == manager_game.identity), None)
+        with st.container(horizontal=True, vertical_alignment="center"):
+            if own is None:
+                st.write("Dit eget hold er ikke valgt.")
+                page_link(PageId.GAME, "Vælg mit hold", locale=manager_game.game.locale, game=manager_game.game.slug, section="settings")
+            else:
+                snapshot = index.newest(manager_game.game, own.team_id)
+                st.write(f"**Mit hold:** {snapshot.team.team_name if snapshot else f'Hold {own.team_id}'}")
+                page_link(PageId.GAME, "Åbn mit hold", locale=manager_game.game.locale, game=manager_game.game.slug, section="teams", team=own.team_id)
     st.header("Stillinger og kampe")
-    if not scope.groups:
-        st.info("Opret en liga eller turnering for at se dine stillinger her.")
-        page_link(PageId.GAME, "Opret liga eller turnering", locale=manager_game.game.locale, game=manager_game.game.slug, section="administration")
-    for group in scope.groups:
+    if not scope.groups and not read_only:
         with st.container(border=True):
+            st.write("Vælg hold én gang, og opret to ligaer og tre turneringer med standardregler.")
+            with st.container(horizontal=True, vertical_alignment="center"):
+                _quick_setup_button(manager_game.game, primary=True)
+                page_link(PageId.GAME, "Opret liga eller turnering", locale=manager_game.game.locale, game=manager_game.game.slug, section="administration")
+    elif not scope.groups:
+        st.caption("Ingen ligaer eller turneringer endnu.")
+    panels = st.columns(2) if len(scope.groups) > 1 else (st,)
+    for position, group in enumerate(scope.groups):
+        with panels[position % len(panels)].container(key=f"club-standing-{group.group_id}"):
             with st.container(horizontal=True, vertical_alignment="center", horizontal_alignment="distribute"):
                 page_link(PageId.GROUP, group.name, group=group.group_id, icon=":material/leaderboard:")
                 st.caption(_competition_format(group))
@@ -2794,7 +2752,7 @@ def _game_view(manager_game, groups, index, store, *, read_only=False, busy=Fals
     _entity_header(manager_game, groups, index, read_only=writes_blocked, game_menu=True)
     game_groups = tuple(group for group in groups if _game_identity(group.game) == manager_game.identity)
     requested = str(st.query_params.get("section", "round-center"))
-    if requested in {"alerts", "analysis", "teams", "history", "administration", "settings"}:
+    if requested in {"alerts", "analysis", "teams", "history", "administration", "quick-setup", "settings"}:
         page_link(PageId.GAME, "Tilbage til overblik", locale=manager_game.game.locale, game=manager_game.game.slug, section="round-center")
         if requested == "alerts" and require_tool(APP_PATHS, HubFeature.ALERTS, read_only=writes_blocked):
             alerts_view(APP_PATHS, manager_game.game, read_only=writes_blocked)
@@ -2806,6 +2764,11 @@ def _game_view(manager_game, groups, index, store, *, read_only=False, busy=Fals
             game_history_panel(manager_game, groups, index)
         elif requested == "administration":
             _manage_game(manager_game, game_groups, index, store, read_only=writes_blocked)
+        elif requested == "quick-setup":
+            if writes_blocked:
+                st.info("Der kan ikke oprettes konkurrencer lige nu.")
+            else:
+                _quick_setup(manager_game, game_groups, index, store)
         elif requested == "settings":
             _game_settings_tab(manager_game, game_groups, store, read_only=writes_blocked)
         return
@@ -4266,6 +4229,142 @@ def _confirm_tournament_rebuild(
             st.rerun()
 
 
+def _creation_sources(game: GameUrl) -> tuple[TeamReference, ...]:
+    """Only contact Holdet on an explicit request in either creation flow."""
+    found = ()
+    with st.container(horizontal=True):
+        fetch_info = st.button(
+            "Hent spilinfo", icon=":material/event:",
+            key="fetch-create-game-info",
+        )
+        discover = st.button(
+            "Find hold på konfigurerede konti", icon=":material/search:",
+            key="discover-create-game",
+        )
+    if fetch_info:
+        try:
+            with st.spinner("Henter spillets runder …"):
+                _fetch_and_remember_game_info(game)
+        except Exception as exc:
+            _action_failure("Spilinfo kunne ikke hentes", exc)
+    if discover:
+        try:
+            with st.spinner("Henter spilinfo og søger efter hold …"):
+                try:
+                    _fetch_and_remember_game_info(game)
+                except Exception as exc:
+                    _action_failure("Spilinfo kunne ikke hentes", exc, warning=True)
+                references, warnings = _discover_account_teams(game)
+        except Exception as exc:
+            st.error(str(exc))
+        else:
+            _remember_discovery(game, references, warnings)
+            found = references
+
+    _render_discovery_status(game)
+    return found
+
+
+def _quick_setup(
+    manager: ManagerGame,
+    groups: tuple[GroupDefinition, ...],
+    index: SnapshotIndex,
+    store: GroupStore,
+) -> None:
+    game = manager.game
+    missing = missing_competition_formats(game, groups)
+    st.header("Hurtig oprettelse")
+    if not missing:
+        st.success("Alle fem konkurrenceformer findes allerede.")
+        page_link(PageId.GAME, "Se ligaer og turneringer", locale=game.locale,
+                  game=game.slug, section="groups")
+        page_link(PageId.GAME, "Opret en ekstra konkurrence", locale=game.locale,
+                  game=game.slug, section="administration")
+        return
+
+    st.write("Vælg hold én gang. De nye konkurrencer får de samme hold og kan redigeres hver for sig.")
+    roster, preview = st.columns([3, 2], gap="medium")
+    with roster:
+        st.subheader("Vælg hold")
+        found = _creation_sources(game)
+        info = _known_game_info(game) or _game_metadata(game)
+        final_round = getattr(info, "final_round", None)
+        scope = resolve_scope(manager, groups, index, settings_for(APP_PATHS))
+        references = {ref.team_id: ref for ref in scope.team_references}
+        references.update(_team_candidates(game, groups, index))
+        selection_key = f"quick-members-{game.locale}-{game.slug}"
+        if selection_key not in st.session_state:
+            st.session_state[selection_key] = list(references)
+        elif found:
+            selected_ids = set(st.session_state[selection_key])
+            selected_ids.update(ref.team_id for ref in found)
+            st.session_state[selection_key] = [key for key in references if key in selected_ids]
+        selected = st.multiselect(
+            "Hold i spillet", list(references),
+            format_func=lambda key: f"{references[key].team_name} (ID {key})",
+            placeholder="Find hold på dine konti, eller tilføj dem nedenfor",
+            key=selection_key,
+        )
+        direct = st.text_area(
+            "Tilføj hold med URL eller hold-ID", placeholder="Ét hold pr. linje", height=184,
+            key=f"quick-direct-{game.locale}-{game.slug}",
+        )
+        members = {key: _group_team_from_reference(references[key]) for key in selected}
+        valid = True
+        try:
+            for team in _parse_direct_lines(direct, game):
+                members.setdefault(team.team_id, team)
+        except (PayloadError, UrlValidationError, ValueError) as exc:
+            st.error(str(exc))
+            valid = False
+        needs_draw = any(key != "standings" for key in missing)
+        if needs_draw and not final_round:
+            st.info("Vælg Hent spilinfo for at hente spillets runder.")
+            valid = False
+        if needs_draw and not 2 <= len(members) <= 32:
+            st.caption("Vælg mellem 2 og 32 forskellige hold til kampplanerne.")
+            valid = False
+        elif not needs_draw and not members:
+            st.caption("Vælg mindst ét hold til ligaen.")
+
+    count = count_label(len(missing), "konkurrence", "konkurrencer")
+    with preview.container(border=True, key="club-setup"):
+        st.subheader(f"{count} oprettes")
+        for key in missing:
+            st.markdown(f":material/check:  {COMPETITION_FORMATS[key]}")
+        if groups:
+            st.caption("Eksisterende konkurrencer og deres indstillinger bevares.")
+        if needs_draw:
+            st.write(f"**{len(members)} hold** · " + (
+                f"Runde 1–{final_round} til rådighed" if final_round else "Ukendt antal runder"
+            ))
+            st.caption("Standardregler med tilfældig lodtrækning. Alle kampplaner starter i runde 1.")
+        else:
+            st.write(f"**{len(members)} hold**")
+        create = st.button(
+            f"Opret {count}", icon=":material/bolt:", type="primary", width="stretch",
+            disabled=not members or not valid, key=f"create-defaults-{game.locale}-{game.slug}",
+        )
+        page_link(PageId.GAME, "Opret én ad gangen", locale=game.locale,
+                  game=game.slug, section="administration")
+
+    if create:
+        try:
+            with editable_game(APP_PATHS, game, require_idle=True):
+                created = store.create_default_competitions(
+                    game, tuple(members.values()), final_round=final_round,
+                    expected_formats=missing,
+                )
+        except (PayloadError, ValueError, OSError, RefreshRunBusyError) as exc:
+            st.error(f"Ingen konkurrencer blev oprettet. {exc}")
+        else:
+            st.session_state["created-group-notice"] = (
+                f"{count} oprettet. Åbn en konkurrence for at redigere den."
+                if created else "Alle fem konkurrenceformer findes allerede."
+            )
+            _navigate("game", locale=game.locale, game=game.slug, section="groups")
+
+
 def _manage_game(
     manager_game: ManagerGame,
     groups: tuple[GroupDefinition, ...],
@@ -4303,6 +4402,12 @@ def _manage_game(
     if pending := st.session_state.get("pending_tournament_rebuild"):
         _confirm_tournament_rebuild(store, *pending)
     snapshot_candidates = _snapshot_candidates(index)
+    # A directly entered team is usable in other competitions before its first refresh.
+    for group in groups:
+        for member in group.teams:
+            snapshot_candidates.setdefault(
+                _candidate_key(group.game, member.team_id), _TeamCandidate(group.game, member)
+            )
 
     with st.expander("Opret ny gruppe", expanded=not groups):
         st.markdown("#### 1. Vælg type og spil")
@@ -4312,36 +4417,8 @@ def _manage_game(
         )
         st.caption(f"Managerspil: {manager_game.name} · {game.slug}")
 
-        with st.container(horizontal=True):
-            fetch_info = st.button(
-                "Hent spilinfo", icon=":material/event:",
-                key="fetch-create-game-info",
-            )
-            discover = st.button(
-                "Find hold på konfigurerede konti", icon=":material/search:",
-                key="discover-create-game",
-            )
-        if fetch_info:
-            try:
-                with st.spinner("Henter spillets runder …"):
-                    _fetch_and_remember_game_info(game)
-            except Exception as exc:
-                _action_failure("Spilinfo kunne ikke hentes", exc)
-        if discover:
-            try:
-                with st.spinner("Henter spilinfo og søger efter hold …"):
-                    try:
-                        _fetch_and_remember_game_info(game)
-                    except Exception as exc:
-                        _action_failure("Spilinfo kunne ikke hentes", exc, warning=True)
-                    references, warnings = _discover_account_teams(game)
-            except Exception as exc:
-                st.error(str(exc))
-            else:
-                _remember_discovery(game, references, warnings)
-
-        _render_discovery_status(game)
-        info = _known_game_info(game)
+        _creation_sources(game)
+        info = _known_game_info(game) or _game_metadata(game)
         final_round_value = getattr(info, "final_round", None)
 
         all_candidates = {**_discovered_candidates(), **snapshot_candidates}
@@ -4628,11 +4705,6 @@ def _manage_game(
                 st.caption("En turnering kræver mindst to hold.")
         else:
             st.markdown("#### 3. Vis valideret forhåndsvisning")
-            st.caption(
-                f"{name.strip() or 'Navn mangler'} · "
-                f"{len(selected)} valgte hold · eventuelle direkte links "
-                "valideres ved det afsluttende submit."
-            )
 
         preview_members = list(same_game[key].member for key in selected)
         try:
@@ -4642,6 +4714,8 @@ def _manage_game(
         except (ValueError, PayloadError) as exc:
             preview_count = len({member.team_id for member in preview_members})
             st.error(str(exc))
+        if group_type != "Turnering":
+            st.caption(f"{name.strip() or 'Navn mangler'} · {preview_count} valgte hold")
         with st.form("create-group-review", border=True):
             st.markdown("#### 4. Gennemse og opret")
             st.caption(
@@ -4685,7 +4759,10 @@ def _manage_game(
 
     for group in groups:
         type_label = "Turnering" if group.kind == "tournament" else "Gruppestilling"
-        with st.expander(f"{group.name} · {type_label} · {group.game.slug}"):
+        with st.expander(
+            f"{group.name} · {type_label} · {group.game.slug}",
+            expanded=st.query_params.get("edit") == group.group_id,
+        ):
             with st.form(f"official-link-{group.group_id}"):
                 official_url = st.text_input(
                     "Officiel Holdet-gruppe eller miniliga",
@@ -4773,6 +4850,8 @@ def _manage_game(
                     + (group.tournament.draw_seed or "Ikke gemt (ældre turnering)")
                 )
                 info = _known_game_info(group.game)
+                if info is None and group.tournament.template != "group_knockout":
+                    info = _game_metadata(group.game)
                 fetched_final = getattr(info, "final_round", None)
                 if (
                     group.tournament.template == "group_knockout"
@@ -4968,7 +5047,7 @@ def _manage_game(
                                 if isinstance(fetched_final, int)
                                 else group.tournament.final_round
                             )
-                            store.plan_tournament(
+                            revised_plan = store.plan_tournament(
                                 group.game,
                                 members_tuple,
                                 start_round=edited_start_round,
@@ -4982,7 +5061,7 @@ def _manage_game(
                                 group,
                                 renamed.strip(),
                                 members_tuple,
-                                target_final,
+                                revised_plan.final_round,
                                 edited_template,
                                 edited_options,
                                 edited_start_round,
@@ -4992,7 +5071,7 @@ def _manage_game(
                             _confirm_tournament_rebuild(store, *pending)
                         else:
                             store.update(replace(group, name=renamed.strip()), expected=group)
-                            st.success("Turneringens navn blev gemt.")
+                            st.session_state["manage_notice"] = "Turneringens navn blev gemt."
                             st.rerun()
                     except (PayloadError, ValueError) as exc:
                         st.error(str(exc))
@@ -5037,7 +5116,7 @@ def _manage_game(
                     except (PayloadError, ValueError) as exc:
                         st.error(str(exc))
                     else:
-                        st.success("Gruppen blev gemt.")
+                        st.session_state["manage_notice"] = "Gruppen blev gemt."
                         st.rerun()
 
             confirm = st.checkbox(
@@ -5101,7 +5180,7 @@ _UI_CONTEXT_KEY = "_holdet_ui_context"
 
 
 def install_styles() -> None:
-    _styles()
+    st.html(clubhouse.stylesheet())
 
 
 def build_ui_context() -> UiContext:
@@ -5201,6 +5280,7 @@ def render_sidebar(context: UiContext, page_id: PageId) -> None:
 
 
 def render_shared_shell(context: UiContext, page_id: PageId) -> None:
+    clubhouse.render_navigation(_sorted_manager_games(context.active_games), context.selected_game, page_id)
     if notice := st.session_state.pop("created-group-notice", None):
         st.success(notice)
     if warning := st.session_state.pop("hall_of_fame_freeze_warning", None):
@@ -5230,13 +5310,15 @@ def render_page(page_id: PageId) -> None:
     busy = updates_running(APP_PATHS)
     st.session_state["refresh-busy"] = busy
     read_only = context.read_only or busy
-    if busy and (page_id in {PageId.MANAGE_GAMES, PageId.SETTINGS, PageId.DATA, PageId.SCOUTING, PageId.MANAGERS} or (page_id is PageId.GAME and st.query_params.get("section") in {"administration", "settings"})):
+    if busy and (page_id in {PageId.MANAGE_GAMES, PageId.SETTINGS, PageId.DATA, PageId.SCOUTING, PageId.MANAGERS} or (page_id is PageId.GAME and st.query_params.get("section") in {"administration", "quick-setup", "settings"})):
         st.info("En opdatering er i gang. Administration er tilgængelig igen, når den er afsluttet. Du kan stadig se spil, stillinger og spillere.")
         render_run_progress(APP_PATHS)
         return
 
-    if page_id not in {PageId.HOME, PageId.GAME, PageId.GROUP}:
-        render_run_progress(APP_PATHS, show_history=False)
+    show_runs = page_id in {PageId.HOME, PageId.GAME, PageId.GROUP}
+    history_below = show_runs and not busy and not update_needs_attention(APP_PATHS)
+    if not history_below:
+        render_run_progress(APP_PATHS, show_history=show_runs)
 
     if page_id is PageId.HOME:
         _home(context.active_games, groups, index)
@@ -5245,6 +5327,10 @@ def render_page(page_id: PageId) -> None:
     elif page_id is PageId.ARCHIVE:
         _archive_view(games, groups, index)
     elif page_id is PageId.GAME and selected_game is not None:
+        # The editor compares against the stored definition. Display fixtures can
+        # include published matches or reordered Swiss pairings.
+        if st.query_params.get("section") == "administration":
+            groups = context.configuration.groups
         _game_view(
             selected_game,
             groups,
@@ -5299,6 +5385,9 @@ def render_page(page_id: PageId) -> None:
         page_link(PageId.HOME, "Gå til Mine managerspil")
     else:
         _not_found_view()
+
+    if history_below:
+        render_run_progress(APP_PATHS)
 
 
 def _render_alerts_page(context: UiContext, *, read_only: bool) -> None:

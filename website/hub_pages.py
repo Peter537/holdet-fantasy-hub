@@ -886,7 +886,9 @@ def game_history_panel(
             group.game.locale.casefold(), group.game.slug
         ) == manager_game.identity
     )
-    selected_group = st.selectbox(
+    st.header("Historik", anchor="spilhistorik")
+    group_picker, team_picker = st.columns((1, 2))
+    selected_group = group_picker.selectbox(
         "Gruppefilter",
         (None, *game_groups),
         format_func=lambda item: "Alle grupper" if item is None else item.name,
@@ -900,7 +902,7 @@ def game_history_panel(
     if not labels:
         st.info("Managerspillet har ingen hold med historik endnu.")
         return
-    selected_ids = st.multiselect(
+    selected_ids = team_picker.multiselect(
         "Hold",
         tuple(labels),
         default=tuple(labels)[: min(3, len(labels))],
@@ -1563,7 +1565,7 @@ def render_tournament_bracket(
       .stage {{display:flex;flex-direction:column;justify-content:space-around;gap:1rem}}
       .stage h3 {{font-size:1rem;margin:.1rem 0 .35rem;color:var(--text-color)}}
       .match {{border:1px solid rgba(128,128,128,.35);border-radius:12px;padding:.55rem;background:rgba(128,128,128,.06);box-shadow:0 4px 14px rgba(0,0,0,.08)}}
-      .match.highlight {{border:2px solid #ff4b4b;background:rgba(255,75,75,.10)}}
+      .match.highlight {{border:2px solid #075b42;background:rgba(7,91,66,.08)}}
       .round,.provisional {{font-size:.78rem;opacity:.72;margin:0 0 .35rem}}
       .participant {{display:grid;grid-template-columns:1.5rem 1fr auto;gap:.45rem;align-items:center;padding:.4rem;border-radius:8px}}
       .participant+.participant {{border-top:1px solid rgba(128,128,128,.2)}}

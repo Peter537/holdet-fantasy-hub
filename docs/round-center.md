@@ -1,12 +1,12 @@
 # Rundecenter og daglig arbejdsgang
 
-Managerspillets **Overblik** viser gemte runder, datastatus, spillerdækning samt stillinger og kampe. Rundecenteret åbnes under **Datadetaljer og rundecenter**. De to øvrige hovedfaner er **Ligaer og turneringer** og **Spillere**. Det eksisterende link med `section=round-center` åbner fortsat Overblik. Historik, analyse, holdstatistik og administration findes under **Flere funktioner**; de valgfrie værktøjer følger tilvalgene i Indstillinger.
+Managerspillets **Overblik** viser gemte runder, datastatus, spillerdækning samt stillinger og kampe. Rundecenteret åbnes under **Datadetaljer og rundecenter**. De to øvrige hovedfaner er **Ligaer og turneringer** og **Spillere**. Det eksisterende link med `section=round-center` åbner fortsat Overblik. Du kan åbne **Historik** fra topmenuen. **Flere funktioner** samler historik, analyse, holdstatistik og administration. De valgfrie værktøjer følger tilvalgene i Indstillinger.
 
 Rundecenter samler handelsvindue, datastatus, opdatering, rundeafvigelser, sammenligning og gruppematrix. Rundens historie vises, når værktøjet er aktiveret. Selve overblikket er cache-only: navigation og previews læser lokale snapshots, metadata, alarmer og manifester uden netværk eller vedvarende writes.
 
 ## Efter en pause: afgræns og opdater
 
-På **Mine managerspil** starter **Opdater alle** indhentning for alle aktive managerspil. **Vælg spil og omfang** giver mulighed for at vælge bestemte spil og tilvælge **Genhent også aktuelle data**. På et managerspil eller en konkurrence starter **Opdater data** den samme indhentning for det åbne scope. Arkiverede managerspil indgår ikke i hentningen; gendan først spillet, hvis det skal opdateres igen.
+På **Mine managerspil** starter **Opdater alle** indhentning for alle aktive managerspil. Menuen **Vælg spil og omfang** ved siden af knappen giver mulighed for at vælge bestemte spil og tilvælge **Genhent også aktuelle data**. På et managerspil eller en konkurrence starter **Opdater data** den samme indhentning for det åbne scope. Arkiverede managerspil indgår ikke i hentningen; gendan først spillet, hvis det skal opdateres igen.
 
 Et managerspils scope omfatter gruppernes og turneringernes medlemmer samt det valgte eget hold, hvis det er konfigureret. Et konkurrencescope omfatter kun den valgte konkurrences medlemmer. Hold deduplikeres inden for scopet, og opdateringen ændrer ikke gruppernes medlemmer eller tilføjer tilfældige hold fra anden cache.
 

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import json
 import os
 from pathlib import Path
@@ -18,6 +18,8 @@ from urllib.request import urlopen
 import pytest
 
 import holdet_lib as holdet
+from holdet_lib.game_metadata import GameMetadata, GameMetadataStore
+from holdet_lib.models import ScheduleRound
 from tests.test_library_storage import sample_team
 from tests.test_player_statistics import sample_statistics
 
@@ -52,13 +54,27 @@ def _seed_data(root: Path) -> None:
 
     store = holdet.GroupStore(paths.groups_file, paths.group_revision_dir)
     game = sample_statistics(round_number=3).game
-    store.create_manager_game(game, "Tourspillet 2026")
-    store.create_manager_game("super-manager-fall-2026", "Super Manager")
-    store.create_manager_game("golf-manager-2026", "Golf Manager")
+    tour = store.create_manager_game(game, "Tourspillet 2026")
+    soccer = store.create_manager_game("super-manager-fall-2026", "Super Manager")
+    golf = store.create_manager_game("golf-manager-2026", "Golf Manager")
     for index in range(7):
         store.create_manager_game(f"synthetic-manager-{index + 1}-2026", f"Testspil {index + 1}")
     archived = store.create_manager_game("synthetic-archived-2026", "Arkivspil")
     store.archive_manager_game(archived.game)
+
+    # Match the presentation clock in sitecustomize, independent of the test date.
+    clock = datetime.fromtimestamp(1793448000, tz=timezone.utc)
+    schedules = GameMetadataStore(paths.game_metadata_dir)
+    for game_id, (manager, sport, hours) in enumerate((
+        (tour, "cycling", 1), (soccer, "soccer", 18), (golf, "golf", 46),
+    ), 1):
+        closes = clock + timedelta(hours=hours)
+        schedules.save(GameMetadata(
+            game=manager.game, variant=sport, format="classic", game_id=game_id,
+            salary_cap=50_000_000, final_round=10, display_name=manager.name,
+            rounds=(ScheduleRound(4, clock - timedelta(hours=2), closes, closes + timedelta(hours=4)),),
+            fetched_at=clock - timedelta(hours=1),
+        ))
 
     teams = tuple(
         sample_team(

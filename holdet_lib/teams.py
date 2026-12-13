@@ -11,7 +11,7 @@ import re
 from typing import Callable, Iterable
 from urllib.parse import unquote, urlsplit
 
-from .errors import PayloadError, UrlValidationError
+from .errors import FetchError, PayloadError, UrlValidationError
 from .flight import rendered_scalars, walk_flight
 from .http import HttpClient
 from .models import (
@@ -42,6 +42,7 @@ class GameContext:
     final_round: int | None = None
     display_name: str | None = None
     rounds: tuple[ScheduleRound, ...] = ()
+    total_team_count: int | None = None
 
     @property
     def unit(self) -> str:
@@ -515,6 +516,19 @@ def _entity_by_id(collection: object, entity_id: int) -> dict[str, object] | Non
     return None
 
 
+def _league_team_count(context: GameContext, payload: object) -> int | None:
+    """Only the game's default league represents the full leaderboard."""
+    if (
+        not isinstance(payload, dict)
+        or context.default_league_id is None
+        or _optional_int(payload.get("id")) != context.default_league_id
+        or _optional_int(payload.get("gameId")) != context.game_id
+    ):
+        return None
+    count = _optional_int(payload.get("enrollmentCount"))
+    return count if count is not None and count >= 0 else None
+
+
 def parse_game_context(game: GameUrl, variant: str, payload: object) -> GameContext:
     if not isinstance(payload, dict):
         raise PayloadError("Cartridge-payloaden skal være et objekt")
@@ -769,7 +783,7 @@ class TeamDataService:
         return round_status_for(context.rounds, round_number, at=self._clock())
 
     def game_info(self, game: GameUrl) -> GameContext:
-        """Fetch and cache public schedule metadata and the official display name."""
+        """Fetch and cache the schedule, official display name and total teams."""
 
         context = self.context_with_schedule(game, strict=True)
         updates: dict[str, object] = {}
@@ -777,10 +791,26 @@ class TeamDataService:
             display_name = parse_game_display_name(self.fetch_text(game.original))
             if display_name is not None:
                 updates["display_name"] = display_name
+        if context.total_team_count is None:
+            count = self._fetch_total_team_count(context)
+            if count is not None:
+                updates["total_team_count"] = count
         if updates:
             context = replace(context, **updates)
             self._contexts[(game.locale.casefold(), game.slug)] = context
         return context
+
+    def _fetch_total_team_count(self, context: GameContext) -> int | None:
+        if context.default_league_id is None:
+            return None
+        try:
+            league = self.fetch_json(
+                f"{SEASON_API_ROOT}/fantasyleagues/{context.default_league_id}"
+            )
+        except (FetchError, PayloadError):
+            # The schedule is still usable when the public league is unavailable.
+            return None
+        return _league_team_count(context, league)
 
     def _rank_payloads(
         self, context: GameContext, team_id: int

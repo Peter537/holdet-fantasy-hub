@@ -83,12 +83,19 @@ def test_player_sort_and_dataframe_scroll_survive_fragment_rerun(
 ) -> None:
     _open_players(page, ui_server)
     expect(page.get_by_text("60 af 60 spillere")).to_be_visible()
-    page.get_by_role("button", name="Flere filtre og kolonner").click()
+    filters = page.get_by_role("button", name="Flere filtre og kolonner")
+    # Keep the trigger in view while expanding the nested filter controls.
+    filters.evaluate('node => node.scrollIntoView({block: "center", behavior: "instant"})')
+    filters.click()
     page.get_by_text("Avancerede filtre og kolonner", exact=True).click()
     sorter = page.get_by_role("combobox", name="Sortér efter")
     expect(sorter).to_have_value("Pris")
+    sorter.scroll_into_view_if_needed()
+    sorter.focus()
     sorter.click()
-    page.get_by_role("option", name="Navn", exact=True).click()
+    name = page.get_by_role("option", name="Navn", exact=True)
+    expect(name).to_be_visible(timeout=5000)
+    name.click()
     page.get_by_role("spinbutton", name="Minimum pris", exact=True).fill("8000000")
 
     scroller = page.get_by_test_id("stDataFrame").locator(".dvn-scroller")

@@ -29,6 +29,13 @@ from .tournament import (
 
 
 GROUP_SCHEMA_VERSION = 8
+COMPETITION_FORMATS = {
+    "standings": "Liga",
+    "league": "Liga med kampplan",
+    "swiss": "Schweizersystem",
+    "group_knockout": "Gruppespil + knockout",
+    "double_elimination": "Double elimination",
+}
 
 
 @dataclass(frozen=True, slots=True)
@@ -96,6 +103,20 @@ class GroupDefinition:
     archived_revisions: tuple[TournamentRevision, ...] = ()
     official_url: str | None = None
     official_link_type: str | None = None
+
+    @property
+    def competition_format(self) -> str:
+        return self.tournament.template if self.tournament is not None else "standings"
+
+
+def missing_competition_formats(
+    game: GameUrl, groups: tuple[GroupDefinition, ...],
+) -> tuple[str, ...]:
+    existing = {
+        group.competition_format for group in groups
+        if _game_identity(group.game) == _game_identity(game)
+    }
+    return tuple(key for key in COMPETITION_FORMATS if key not in existing)
 
 
 def _validate_group_id(value: str) -> str:
@@ -805,6 +826,57 @@ class GroupStore:
             HubConfiguration(games, (*current, group))
         )
         return group
+
+    @configuration_transaction
+    def create_default_competitions(
+        self,
+        game: GameUrl,
+        teams: tuple[GroupTeam, ...],
+        *,
+        final_round: int | None,
+        expected_formats: tuple[str, ...] | None = None,
+    ) -> tuple[GroupDefinition, ...]:
+        """Validate all missing formats before publishing the configuration once."""
+        configuration = self.load_configuration()
+        manager = next(
+            (item for item in configuration.games if item.identity == _game_identity(game)),
+            None,
+        )
+        if manager is None or manager.is_archived:
+            raise PayloadError("Managerspillet er ikke aktivt.")
+        missing = missing_competition_formats(game, configuration.groups)
+        if not missing:
+            return ()
+        if expected_formats is not None and missing != expected_formats:
+            raise PayloadError("Konkurrencerne er ændret. Genindlæs siden og prøv igen.")
+        members = _validate_teams(game, teams)
+        if not members:
+            raise PayloadError("Vælg mindst ét hold.")
+        team_ids = tuple(team.team_id for team in members)
+        if any(team_id < 1 for team_id in team_ids):
+            raise PayloadError("Hold-ID'er skal være positive heltal.")
+        if any(key != "standings" for key in missing) and (
+            type(final_round) is not int or final_round < 1
+        ):
+            raise PayloadError("Hent spilinfo for at se, hvor mange runder der er.")
+        created = []
+        for key in missing:
+            label = COMPETITION_FORMATS[key]
+            config = None
+            if key != "standings":
+                try:
+                    config = create_tournament_definition(
+                        key, team_ids, start_round=1, final_round=final_round,
+                    )
+                except PayloadError as exc:
+                    raise PayloadError(f"{label}: {exc}") from exc
+            created.append(_validate_group(GroupDefinition(
+                uuid4().hex[:12], f"{manager.name} · {label}", manager.game, members,
+                kind="tournament" if config is not None else "standings",
+                tournament=config,
+            )))
+        self.save_configuration(replace(configuration, groups=(*configuration.groups, *created)))
+        return tuple(created)
 
     def plan_tournament(
         self,

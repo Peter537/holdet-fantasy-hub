@@ -427,7 +427,7 @@ def _scatter(
             title="Markering",
             scale=alt.Scale(
                 domain=("Valgt", "Watchlist", "Øvrig"),
-                range=("#ff4b4b", "#f3c969", "#6fa8dc"),
+                range=("#075b42", "#ab6808", "#3277be"),
             ),
         ),
         shape=alt.Shape(

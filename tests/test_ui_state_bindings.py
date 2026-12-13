@@ -470,8 +470,10 @@ def test_history_freeze_failure_is_shown_once_in_shared_notifications() -> None:
 
     ui = MagicMock()
     ui.session_state = {"hall_of_fame_freeze_warning": "Lokal skrivefejl"}
-    context = SimpleNamespace(index=None, configuration_warnings=(), pairing_warnings=(), read_only=False)
-    with patch.object(dashboard, "st", ui), patch.object(dashboard, "_warning_panel"):
+    context = SimpleNamespace(index=None, configuration_warnings=(), pairing_warnings=(),
+                              read_only=False, active_games=(), selected_game=None)
+    with (patch.object(dashboard, "st", ui), patch.object(dashboard, "_warning_panel"),
+          patch.object(dashboard.clubhouse, "render_navigation")):
         dashboard.render_shared_shell(context, PageId.ARCHIVE)
         dashboard.render_shared_shell(context, PageId.ARCHIVE)
     ui.warning.assert_called_once_with("Historikken kunne ikke fryses: Lokal skrivefejl")

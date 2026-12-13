@@ -874,7 +874,8 @@ class DashboardTests(unittest.TestCase):
         alpha = holdet.normalize_manager_game("alpha-game", "Alpha")
         beta = holdet.normalize_manager_game("beta-game", "Beta")
         session = {}
-        summary = SimpleNamespace(round_number=1, status="Data er aktuelle", oldest_capture=None)
+        summary = SimpleNamespace(round_number=1, status="Data er aktuelle", oldest_capture=None,
+                                  needs_update=False, missing_teams=0, player_count=0)
         with (
             patch.object(dashboard.st, "session_state", session),
             patch.object(dashboard.st, "container"),
@@ -955,9 +956,10 @@ class DashboardTests(unittest.TestCase):
                 home = next(item.value for item in app.dataframe if "Managerspil" in item.value.columns)
                 self.assertEqual(home.loc[0, "Managerspil"], manager.name)
                 self.assertEqual(home.loc[0, "Konkurrencer"], 2)
-                self.assertEqual(home.loc[0, "Hold"], 4)
+                self.assertEqual(home.loc[0, "Hold du følger"], 4)
+                self.assertEqual(home.loc[0, "Hold i alt"], "–")
                 self.assertEqual(home.loc[0, "Gemt runde"], "1")
-                self.assertTrue(home["Hold"].dtype.kind in "iu")
+                self.assertTrue(home["Hold du følger"].dtype.kind in "iu")
                 self.assertEqual(home["Managerspil"].tolist(), [manager.name])
                 game_menu = widget(app, "selectbox", "Åbn spil")
                 self.assertEqual(game_menu.options, [manager.name])

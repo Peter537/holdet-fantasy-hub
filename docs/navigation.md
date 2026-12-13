@@ -1,8 +1,24 @@
 # Navigation og kompatibilitet
 
-Streamlit ejer browserhistorik og paths via `st.navigation(..., position="hidden")` og filbaserede `st.Page`-moduler. Sidebaren er fortsat appens synlige, dynamiske navigation. `website/navigation.py` er den eneste route-tabel; UI-kode bruger `go_to()` eller `page_link()` og må ikke vedligeholde egne URL-maps.
+Streamlit ejer browserhistorik og paths via `st.navigation(..., position="hidden")` og filbaserede `st.Page`-moduler. `website/navigation.py` er den eneste route-tabel. UI-kode bruger `go_to()` eller `page_link()` og må ikke vedligeholde egne URL-maps.
 
-Den daglige arbejdsgang starter i **Mine managerspil**. Åbn et managerspil, vælg en liga eller turnering, og brug **Spillere** til at undersøge statistik og spillerværdi. Værktøjer som Scouting, statusalarmer, analyse, managerkarrierer, kalender og Rundens historie er tilvalg. De aktiveres under **Indstillinger**; deaktivering skjuler indgangen og sletter ingen gemte data.
+## Klubhuset
+
+I topmenuen åbner **Mine managerspil** forsiden. Brug **Åbn spil** til at søge på tværs af aktive spil. **Ligaer**, **Spillere** og **Historik** giver dig en liste over spil på forsiden og går direkte til det åbne spils sektion, når du allerede ser et spil. **Mere** indeholder blandt andet arkivet og indstillingerne. Sidebaren starter lukket og kan åbnes med pilen øverst til venstre.
+
+Forsiden viser de kommende handelsfrister i lokal tid ud fra de senest gemte tidsplaner. Den gemte runde i spillisten kan være ældre end den runde, fristen gælder. Brug **Frist i dag** til at finde resterende frister og **Kræver opdatering** til at se, hvilke spil der mangler aktuelle data. **Detaljeret tabel** følger samme filter. Åbn en række med et klik eller med Tab og Enter.
+
+**Hold du følger** tæller de hold, du følger lokalt. Et hold tæller kun én gang, selv om det deltager i flere konkurrencer. **Hold i alt** viser antallet af hold i hele managerspillet på Holdet ved seneste opdatering af spilinfo. Et **–** betyder, at tallet mangler.
+
+Værktøjer som Scouting, statusalarmer, analyse, managerkarrierer, kalender og Rundens historie er tilvalg. De aktiveres under **Indstillinger**; deaktivering skjuler indgangen og sletter ingen gemte data.
+
+## Hurtig oprettelse
+
+Vælg **Hurtig oprettelse** på et tomt spils overblik eller under **Ligaer og turneringer**. Du kan også vælge at fortsætte direkte til hurtig oprettelse, når du tilføjer et managerspil.
+
+Find hold på dine konti, eller indsæt ét hold-ID eller link pr. linje. Brug **Hent spilinfo**, hvis tidsplanen mangler. Gennemgå holdene, og vælg **Opret 5 konkurrencer**. Liga, liga med kampplan, schweizersystem, gruppespil med knockout og double elimination får de samme hold. Kampplanerne starter i runde 1. Hvis et format ikke kan afvikles, gemmes ingen nye konkurrencer.
+
+På et spil med eksisterende konkurrencer kan du tilføje de manglende formater på samme måde. Åbn en konkurrence, og vælg **Redigér konkurrence** for at tilpasse den. Du kan altid bruge **Opret liga eller turnering** til at oprette flere af samme type.
 
 ## Canonical routes
 

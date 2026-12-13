@@ -11,7 +11,7 @@ from urllib.parse import urlparse
 import zipfile
 
 import pytest
-from playwright.sync_api import Page, Route, expect
+from playwright.sync_api import Locator, Page, Route, expect
 
 import holdet_lib as holdet
 from holdet_lib.refresh_runs import exclusive_data_operation
@@ -119,32 +119,64 @@ def test_home_game_picker_supports_keyboard_in_current_tab(page: Page, ui_server
 
 
 @pytest.mark.ui
-def test_home_game_grid_opens_selected_game(page: Page, ui_server: UiServer) -> None:
+@pytest.mark.parametrize("width", (375, 1366))
+def test_clubhouse_game_rows_open_without_reload(page: Page, ui_server: UiServer, width: int) -> None:
+    page.set_viewport_size({"width": width, "height": 900})
+    page.goto(ui_server.base_url + "/", wait_until="domcontentloaded")
+    game = page.get_by_role("button", name="Åbn Golf Manager", exact=True)
+    expect(game).to_be_visible(timeout=20_000)
+    assert page.locator("[data-testid=stMain]").evaluate("node => node.scrollWidth <= node.clientWidth + 1")
+    origin = page.evaluate("performance.timeOrigin")
+    box = game.bounding_box()
+    assert box and box["width"] > width * 0.8 and box["height"] >= 44
+    if width == 375:
+        game.click()
+    else:
+        game.focus()
+        page.keyboard.press("Enter")
+    expect(page.get_by_role("heading", name="Golf Manager", exact=True)).to_be_visible(timeout=20_000)
+    assert page.evaluate("performance.timeOrigin") == origin
+
+
+def _open_detailed_table(page: Page, ui_server: UiServer) -> Locator:
     page.set_viewport_size({"width": 1920, "height": 910})
     page.goto(ui_server.base_url + "/", wait_until="domcontentloaded")
     expect(page.get_by_role("heading", name="Mine managerspil", exact=True)).to_be_visible(timeout=20_000)
+    page.get_by_text("Detaljeret tabel", exact=True).click(timeout=20_000)
     grid = page.locator("[data-testid='stDataFrame']").first
     expect(grid).to_be_visible(timeout=20_000)
     canvas = grid.locator("canvas[data-testid='data-grid-canvas']")
     expect(canvas).to_be_visible()
+    # The first layout of the expander can precede the canvas resize.
+    page.get_by_test_id("stStatusWidget").wait_for(state="detached", timeout=20_000)
+    page.wait_for_function("""() =>
+        document.querySelector("canvas[data-testid='data-grid-canvas']")?.clientHeight > 450
+    """)
+    canvas.evaluate('node => node.scrollIntoView({block: "center", behavior: "instant"})')
+    expect(canvas).to_be_in_viewport(ratio=0.998)
+    return canvas
+
+
+@pytest.mark.ui
+def test_home_game_grid_opens_selected_game(page: Page, ui_server: UiServer) -> None:
+    canvas = _open_detailed_table(page, ui_server)
     bounds = canvas.bounding_box()
     assert bounds is not None
-    assert bounds["y"] + bounds["height"] <= 910
+    # Scroll positions are rounded to device pixels, canvas bounds can be fractional.
+    assert 0 <= bounds["y"] and bounds["y"] + bounds["height"] <= 910 + 1
     page.mouse.click(bounds["x"] + 100, bounds["y"] + 60)
     expect(page.get_by_role("heading", name="Golf Manager", exact=True)).to_be_visible(timeout=20_000)
 
 
 @pytest.mark.ui
 def test_home_game_grid_keeps_correct_identity_after_sort(page: Page, ui_server: UiServer) -> None:
-    page.set_viewport_size({"width": 1920, "height": 910})
-    page.goto(ui_server.base_url + "/", wait_until="domcontentloaded")
-    canvas = page.locator("[data-testid='stDataFrame'] canvas[data-testid='data-grid-canvas']").first
-    expect(canvas).to_be_visible(timeout=20_000)
-    bounds = canvas.bounding_box()
-    assert bounds is not None
-    page.mouse.click(bounds["x"] + 100, bounds["y"] + 18)
-    page.mouse.click(bounds["x"] + 100, bounds["y"] + 18)
-    page.mouse.click(bounds["x"] + 100, bounds["y"] + 60)
+    canvas = _open_detailed_table(page, ui_server)
+    # Each sort redraws the grid. Resolve positions again after the next paint.
+    for offset in (18, 18, 60):
+        bounds = canvas.bounding_box()
+        assert bounds is not None
+        page.mouse.click(bounds["x"] + 100, bounds["y"] + offset)
+        page.evaluate("() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))")
     expect(page.get_by_role("heading", name="Tourspillet 2026", exact=True)).to_be_visible(timeout=20_000)
 
 
@@ -153,6 +185,7 @@ def test_home_comparison_table_reflows_without_document_overflow(page: Page, ui_
     page.set_viewport_size({"width": 375, "height": 900})
     page.goto(ui_server.base_url + "/", wait_until="domcontentloaded")
     expect(page.get_by_role("heading", name="Mine managerspil", exact=True)).to_be_visible(timeout=20_000)
+    page.get_by_text("Detaljeret tabel", exact=True).click(timeout=20_000)
     grid = page.locator("[data-testid='stDataFrame']").first
     expect(grid).to_be_visible(timeout=20_000)
     assert page.evaluate(

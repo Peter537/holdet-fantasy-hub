@@ -97,7 +97,7 @@ def _curve_svg(points: tuple[tuple[int, int], ...], value_label: str) -> str:
     markers = "".join(
         (
             f'<circle cx="{x(round_number):.1f}" cy="{y(value):.1f}" '
-            'r="4" fill="#ff4b4b">'
+            'r="4" fill="#075b42">'
             f"<title>Runde {round_number}: {_format(value)}</title></circle>"
         )
         for round_number, value in points
@@ -136,7 +136,7 @@ def _curve_svg(points: tuple[tuple[int, int], ...], value_label: str) -> str:
         f'role="img" aria-label="{value_label} pr. faktisk runde">'
         f"<title>{value_label} pr. faktisk runde</title>"
         f"{grid}"
-        f'<polyline points="{polyline}" fill="none" stroke="#ff4b4b" '
+        f'<polyline points="{polyline}" fill="none" stroke="#075b42" '
         'stroke-width="3" stroke-linejoin="round" stroke-linecap="round" />'
         f"{markers}{x_labels}"
         f'<text x="{width / 2:.1f}" y="{height - 1}" '

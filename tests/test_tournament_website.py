@@ -17,6 +17,105 @@ from tests.test_website import (
 
 
 class TournamentDashboardTests(unittest.TestCase):
+    def test_quick_setup_swiss_can_be_renamed_and_extended_independently(self):
+        with website_environment() as (config, output):
+            store = holdet.GroupStore(config / "groups.json")
+            game = store.create_manager_game("handball-demo", "Håndbold").game
+            members = tuple(
+                holdet.GroupTeam(i, f"Hold {i}", f"{game.original}/fantasyteams/{i}")
+                for i in range(1, 8)
+            )
+            holdet.GameMetadataStore(output.parent / "game-metadata").save(holdet.GameMetadata(
+                game, "handball", "classic", 42, 500, 8, "Håndbold", (),
+                datetime.now(timezone.utc),
+            ))
+            with patch("holdet_lib.tournament.generate_draw_seed", return_value="a"):
+                groups = store.create_default_competitions(game, members, final_round=8)
+            swiss = groups[2]
+            app = AppTest.from_file(APP_PATH).run(timeout=15)
+            navigate(app, "game", locale=game.locale, game=game.slug,
+                     section="administration", edit=swiss.group_id)
+            next(field for field in app.text_input if field.value == swiss.name).input("Schweizer")
+
+            def save_swiss():
+                next(item for item in app.button if item.label == "Gem ændringer"
+                     and swiss.group_id in item.key).click().run(timeout=15)
+                self.assertFalse(app.exception)
+                self.assertFalse(app.error)
+
+            save_swiss()
+            self.assertEqual(store.load()[2], replace(swiss, name="Schweizer"))
+            widget(app, "number_input", "Schweizerrunder").set_value(4)
+            save_swiss()
+            self.assertEqual(app.session_state["pending_tournament_rebuild"][3], 4)
+            button(app, "Genberegn turnering").click().run(timeout=15)
+            self.assertFalse(app.exception)
+            edited = store.load()
+            self.assertEqual(edited[2].active_revision, 2)
+            self.assertEqual(edited[2].tournament.swiss_rounds, 4)
+            self.assertEqual(edited[:2] + edited[3:], groups[:2] + groups[3:])
+
+    def test_quick_setup_from_empty_game_reuses_schedule_and_creates_once(self):
+        with website_environment() as (config, output):
+            store = holdet.GroupStore(config / "groups.json")
+            game = store.create_manager_game("handball-demo", "Håndbold").game
+            metadata = holdet.GameMetadata(
+                game, "handball", "classic", 42, 500, 8, "Håndbold", (),
+                datetime.now(timezone.utc), total_team_count=5713,
+            )
+            holdet.GameMetadataStore(output.parent / "game-metadata").save(metadata)
+            with patch("holdet_lib.http.HttpClient.fetch_text", side_effect=AssertionError("network")) as fetch:
+                app = AppTest.from_file(APP_PATH).run(timeout=15)
+                home = next(row.value for row in app.dataframe if "Managerspil" in row.value.columns)
+                self.assertEqual(home.loc[0, "Hold i alt"], 5713)
+                self.assertEqual(home.loc[0, "Hold du følger"], 0)
+                navigate(app, "game", locale=game.locale, game=game.slug)
+                button(app, "Hurtig oprettelse").click().run(timeout=15)
+                self.assertFalse(app.exception)
+                self.assertTrue(button(app, "Opret 5 konkurrencer").disabled)
+                direct = widget(app, "text_area", "Tilføj hold med URL eller hold-ID")
+                direct.input("1\n2\n3\n4\n5\n6\n7\n7").run(timeout=15)
+                button(app, "Opret 5 konkurrencer").click().run(timeout=15)
+                self.assertFalse(app.exception)
+                groups = store.load()
+                self.assertEqual(len(groups), 5)
+                self.assertEqual(len({group.group_id for group in groups}), 5)
+                self.assertTrue(all(len(item.teams) == 7 for item in groups))
+                self.assertTrue({item.name for item in groups}.issubset({link.label for link in app.page_link}))
+                self.assertFalse(any(b.label == "Hurtig oprettelse" for b in app.button))
+                button(app, "Opret liga eller turnering").click().run(timeout=15)
+                self.assertFalse(app.exception)
+                self.assertEqual(len([b for b in app.button if b.label == "Gem ændringer"]), 5)
+                self.assertEqual(len(widget(app, "multiselect", "Fundne hold").options), 7)
+                select_game_section(app, game, "quick-setup")
+                self.assertFalse(any(b.label == "Opret 5 konkurrencer" for b in app.button))
+                self.assertEqual(store.load(), groups)
+                fetch.assert_not_called()
+
+    def test_new_game_quick_setup_finds_all_teams_on_request(self):
+        with website_environment() as (config, output):
+            teams = tuple(sample_team(i).reference for i in (1, 2, 3))
+            game = teams[0].game
+            app = AppTest.from_file(APP_PATH).run(timeout=15)
+            navigate(app, "manage-games")
+            widget(app, "text_input", "Holdet-URL eller slug").input(game.original)
+            next(box for box in app.checkbox if box.label.startswith("Fortsæt med hurtig")).check()
+            button(app, "Tilføj managerspil").click().run(timeout=15)
+            self.assertFalse(app.exception)
+            self.assertTrue(button(app, "Opret 5 konkurrencer").disabled)
+            # AppTest retains the initiating script for the next run after switch_page.
+            navigate(app, "game", locale=game.locale, game=game.slug, section="quick-setup")
+            with (
+                patch("website.ui._discover_account_teams", return_value=(teams, ())),
+                patch("website.ui._client") as client,
+            ):
+                client.return_value.fetch_game_info.return_value = SimpleNamespace(final_round=8)
+                button(app, "Find hold på konfigurerede konti").click().run(timeout=15)
+            self.assertFalse(app.exception)
+            self.assertEqual(len(widget(app, "multiselect", "Hold i spillet").value), 3)
+            self.assertFalse(button(app, "Opret 5 konkurrencer").disabled)
+            self.assertFalse(holdet.GroupStore(config / "groups.json").load())
+
     def test_create_historical_tournament_and_render_four_views(self):
         with website_environment() as (config, output):
             first = sample_team(1, name="Alpha", current_round=3, history_rounds=(3, 2, 1))

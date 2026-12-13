@@ -15,7 +15,7 @@ from holdet_lib.scopes import resolve_scope
 from holdet_lib.storage import ManifestStore, PlayerStatisticsStore
 from holdet_lib.tournament_pairings import TournamentPairingStore
 from website.preferences import settings_for
-from website.navigation import PageId, go_to
+from website.clubhouse import game_label
 from website.refresh_service import create_refresh_coordinator
 
 
@@ -26,6 +26,15 @@ def _coordinator(paths):
 
 def updates_running(paths) -> bool:
     return data_operation_running(paths.data_dir)
+
+
+def update_needs_attention(paths) -> bool:
+    """Keep warnings, unfinished work and pending downloads above the page content."""
+    runs, warnings = _coordinator(paths).scan_runs()
+    latest = max(runs, key=lambda run: str(run.get("updated_at") or run.get("created_at", "")), default=None)
+    return bool(warnings or (latest and (
+        latest["status"] != "success" or latest.get("scope", {}).get("export_after")
+    )))
 
 
 def _task(manager, *, competition_id=None, force=False):
@@ -73,25 +82,12 @@ def start_manager_update(paths, manager, *, force=False, retry_manifest=None):
 def render_global_update(paths, games):
     active = tuple(game for game in games if not game.is_archived)
     busy = updates_running(paths)
-    # Streamlit uses the formatted label as the widget's wire value.
-    show_identity = len({game.name for game in active}) < len(active)
 
-    def game_label(game):
-        return f"{game.name} ({game.game.locale}/{game.game.slug})" if show_identity else game.name
-
-    with st.container(horizontal=True, vertical_alignment="center", gap="small"):
-        if active:
-            chosen = st.selectbox(
-                "Åbn spil", active, index=None, format_func=game_label,
-                placeholder="Åbn spil", label_visibility="collapsed",
-                key="open-game-picker", width=200,
-            )
-            if chosen is not None:
-                go_to(PageId.GAME, locale=chosen.game.locale, game=chosen.game.slug)
+    with st.container(horizontal=True, width="content", vertical_alignment="center", gap="xsmall"):
         if st.button("Opdater alle", type="primary", icon=":material/sync:", disabled=not active or busy, key="refresh-all-games"):
             _start(paths, [_task(game) for game in active])
-        with st.popover("Vælg spil og omfang", icon=":material/tune:"):
-            selected = st.multiselect("Managerspil", active, default=active, format_func=game_label, key="refresh-selected-games")
+        with st.popover("Vælg spil og omfang", icon=":material/tune:", key="club-options"):
+            selected = st.multiselect("Managerspil", active, default=active, format_func=lambda item: game_label(item, active), key="refresh-selected-games")
             force = st.checkbox("Genhent også aktuelle data", key="refresh-force-games")
             st.caption("Manglende og tidligere foreløbige runder hentes. Arkiverede spil er ikke med.")
             if st.button("Opdater valgte spil", disabled=not selected or busy, key="refresh-start-selection"):
@@ -117,7 +113,7 @@ def render_scope_actions(paths, manager, groups, teams, *, competition_id=None, 
     )
     identity = competition_id or f"{manager.game.locale}:{manager.game.slug}"
     busy = updates_running(paths)
-    with st.container(horizontal=True, gap="small", vertical_alignment="center"):
+    with st.container(horizontal=True, gap="small", vertical_alignment="center", width="content"):
         if st.button("Opdater data", key=f"scope-refresh:{identity}", icon=":material/refresh:", disabled=read_only or scope.read_only or busy):
             _start(paths, [_task(manager, competition_id=competition_id)])
         with st.popover("Download JSON", icon=":material/download:"):

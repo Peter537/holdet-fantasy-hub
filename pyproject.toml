@@ -35,3 +35,6 @@ holdet = "cli.main:main"
 
 [tool.setuptools.packages.find]
 include = ["holdet_lib*", "cli*", "website*"]
+
+[tool.setuptools.package-data]
+website = ["assets/*.css", "assets/*.svg"]

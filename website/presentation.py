@@ -127,7 +127,19 @@ _DATETIME_COLUMNS = {
 }
 
 
-def _local(value: datetime) -> datetime:
+def markdown_literal(value: str) -> str:
+    """Escape inline Markdown markers in user-provided card text."""
+    for marker in ("\\", "`", "*", "_", "[", "]", "<", ">"):
+        value = value.replace(marker, "\\" + marker)
+    return value
+
+
+def local_now() -> datetime:
+    """Use one local reference time for all dashboard deadlines and filters."""
+    return datetime.now().astimezone()
+
+
+def local_time(value: datetime) -> datetime:
     if value.tzinfo is None:
         return value.replace(tzinfo=datetime.now().astimezone().tzinfo)
     try:
@@ -139,13 +151,13 @@ def _local(value: datetime) -> datetime:
 
 
 def _instant(value: datetime) -> datetime:
-    return _local(value).astimezone(timezone.utc)
+    return local_time(value).astimezone(timezone.utc)
 
 
 def format_precise_time(value: datetime | None) -> str:
     if value is None:
         return "–"
-    return _local(value).strftime("%d.%m kl. %H.%M")
+    return local_time(value).strftime("%d.%m kl. %H.%M")
 
 
 def _duration_label(seconds: int) -> str:
@@ -167,8 +179,8 @@ def format_relative_precise(
 ) -> str:
     if value is None:
         return "Mangler"
-    current = _local(now or datetime.now().astimezone())
-    local_value = _local(value)
+    current = local_time(now or datetime.now().astimezone())
+    local_value = local_time(value)
     seconds = int(
         (
             current.astimezone(timezone.utc)
@@ -185,7 +197,7 @@ def latest_passed_milestone(
 ) -> ScheduleMilestone | None:
     if metadata is None:
         return None
-    current = _local(now or datetime.now().astimezone())
+    current = local_time(now or datetime.now().astimezone())
     candidates: list[ScheduleMilestone] = []
     for round_item in metadata.rounds:
         for kind, timestamp in (
@@ -193,7 +205,7 @@ def latest_passed_milestone(
             ("deadline", round_item.close),
             ("end", round_item.end),
         ):
-            local_timestamp = _local(timestamp)
+            local_timestamp = local_time(timestamp)
             if _instant(local_timestamp) <= _instant(current):
                 candidates.append(
                     ScheduleMilestone(
@@ -299,7 +311,7 @@ def next_schedule_action(
 ) -> str | None:
     if metadata is None or not metadata.rounds:
         return "Tidsplan er ikke verificeret"
-    current = _local(now or datetime.now().astimezone())
+    current = local_time(now or datetime.now().astimezone())
     open_rounds = tuple(
         round_item
         for round_item in metadata.rounds
@@ -309,12 +321,12 @@ def next_schedule_action(
     )
     if open_rounds:
         deadline = min(
-            (_local(item.close) for item in open_rounds),
+            (local_time(item.close) for item in open_rounds),
             key=_instant,
         )
         return f"Deadline {format_relative_precise(deadline, now=current)}"
     future_starts = tuple(
-        _local(item.start)
+        local_time(item.start)
         for item in metadata.rounds
         if _instant(item.start) > _instant(current)
     )

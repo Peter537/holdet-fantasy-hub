@@ -1,6 +1,6 @@
 # Holdet Fantasy Hub
 
-![Version 0.1.0](https://img.shields.io/badge/version-0.1.0-ff4b4b)
+![Version 0.1.0](https://img.shields.io/badge/version-0.1.0-075b42)
 ![Python 3.14](https://img.shields.io/badge/Python-3.14-3776AB?logo=python&logoColor=white)
 ![Windows](https://img.shields.io/badge/platform-Windows-0078D4?logo=windows&logoColor=white)
 
@@ -10,7 +10,7 @@ Holdet Fantasy Hub er et uofficielt, lokalt Windows-værktøj til offentlige fan
 
 ## Funktioner
 
-- **Mine managerspil** viser aktive spil, konkurrencer, datadækning og kommende frister. Hvert spil har hovedfanerne **Overblik**, **Ligaer og turneringer** og **Spillere**.
+- **Mine managerspil** viser den næste handelsfrist fra de gemte tidsplaner. Filtrér på **Frist i dag** eller **Kræver opdatering**, og åbn et spil direkte fra listen. Under **Detaljeret tabel** kan du selv sortere spillene. Hvert spil har hovedfanerne **Overblik**, **Ligaer og turneringer** og **Spillere**.
 - **Opdater alle** indhenter data for aktive managerspil efter en pause. Vælg bestemte spil eller opdater én liga eller turnering; manglende og tidligere foreløbige afsluttede spillerunder indhentes, mens bekræftet historik genbruges.
 - Liga, schweizersystem, gruppespil + knockout og double elimination med frosne seeds og publicerede modstandere. Korrigerede resultater kan genberegnes uden at omskrive allerede publicerede opgør.
 - Spiller- og holdstatistik med spillerdetaljer, sammenligning, historik og intra-runde-ændringer. Avancerede filtre, kolonner og særskilte eksportformater findes ved tabellerne.

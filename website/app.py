@@ -15,7 +15,7 @@ st.set_page_config(
     page_title="Holdet Fantasy Hub",
     page_icon=":material/trophy:",
     layout="wide",
-    initial_sidebar_state="auto",
+    initial_sidebar_state="collapsed",
 )
 
 release = re.fullmatch(r"(\d+)\.(\d+)\.(\d+)(?:\+[\w.]+)?", st.__version__)
